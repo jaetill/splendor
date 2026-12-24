@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.0](https://github.com/jaetill/splendor/compare/v1.0.1...v1.1.0) (2026-12-24)
+
+
+### Features
+
+* **deploy:** check the live site after each deploy and go back if it is broken ([#56](https://github.com/jaetill/splendor/issues/56)) ([3eb980d](https://github.com/jaetill/splendor/commit/3eb980de4722ba7838b2778633dca2549359079d))
+
+
+### Bug Fixes
+
+* **ci:** drop unused IMPLEMENTER_PAT forwarding from implementer caller (refs [#363](https://github.com/jaetill/splendor/issues/363)) ([#53](https://github.com/jaetill/splendor/issues/53)) ([12b17b0](https://github.com/jaetill/splendor/commit/12b17b06b9837fdc1bfb1be64fb384298c0c4e2b))
+
 ## [1.0.1](https://github.com/jaetill/splendor/compare/v1.0.0...v1.0.1) (2026-06-18)
 
 
