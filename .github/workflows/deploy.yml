@@ -1,4 +1,7 @@
 name: Deploy to GitHub Pages
+# Ships every merge without waiting for anyone, then checks the live site. If the
+# check fails, the last version that passed is put back (platform ADR-0056).
+# The steps themselves are in ship.yml.
 
 on:
   push:
@@ -6,59 +9,45 @@ on:
 
 permissions:
   contents: read
-  pages: write
   id-token: write
+  pages: write
+  actions: read # find the last good deploy
+  issues: write # report a rollback
 
 concurrency:
-  group: pages
-  cancel-in-progress: true
+  group: deploy
+  cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
+  ship:
+    uses: ./.github/workflows/ship.yml
+    with:
+      ref: ${{ github.sha }}
+    secrets: inherit
+
+  last-good:
+    needs: ship
+    if: failure()
     runs-on: ubuntu-latest
-    env:
-      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-      SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
-      SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      sha: ${{ steps.find.outputs.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - id: find
+        uses: jaetill/agentic-dev-environment/actions/last-good-deploy@main
 
-      - uses: actions/setup-node@v4
+  roll-back:
+    needs: [ship, last-good]
+    if: failure() && needs.last-good.result == 'success'
+    uses: ./.github/workflows/ship.yml
+    with:
+      ref: ${{ needs.last-good.outputs.sha }}
+    secrets: inherit
+
+  report:
+    needs: [ship, last-good, roll-back]
+    if: always() && needs.ship.result == 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: jaetill/agentic-dev-environment/actions/report-rollback@main
         with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci
-      - run: npm run build
-        env:
-          VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
-          VITE_DEPLOY_ENV: production
-          VITE_RELEASE_VERSION: ${{ github.sha }}
-      - name: Upload source maps to Sentry
-        if: env.SENTRY_AUTH_TOKEN != ''
-        uses: getsentry/action-release@v1
-        with:
-          version: ${{ github.sha }}
-          environment: production
-          sourcemaps: ./dist
-          set_commits: auto
-          finalize: true
-      - name: Strip source maps from dist/ before publish
-        if: always()
-        run: |
-          find dist -name '*.map' -type f -delete
-          find dist -name '*.js' -type f -exec sed -i '/\/\/# sourceMappingURL=/d' {} +
-          find dist -name '*.css' -type f -exec sed -i '/\/\*# sourceMappingURL=/d' {} +
-
-
-      - uses: actions/configure-pages@v4
-
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
-
-      - uses: actions/deploy-pages@v4
-        id: deployment
+          rolled-back: ${{ needs.roll-back.result }}
