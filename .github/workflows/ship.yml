@@ -1,0 +1,77 @@
+name: ship
+# Builds and publishes one commit, then checks the live site. Called by deploy.yml,
+# once for the new commit and again for the last good one if that fails.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to publish
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+  pages: write
+
+jobs:
+  ship:
+    runs-on: ubuntu-latest
+    env:
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+      SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+      SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build
+        env:
+          VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+          VITE_DEPLOY_ENV: production
+          VITE_RELEASE_VERSION: ${{ inputs.ref }}
+      - name: Upload source maps to Sentry
+        if: env.SENTRY_AUTH_TOKEN != ''
+        continue-on-error: true # a Sentry outage is no reason to roll back
+        uses: getsentry/action-release@v1
+        with:
+          version: ${{ inputs.ref }}
+          environment: production
+          sourcemaps: ./dist
+          set_commits: auto
+          finalize: true
+      - name: Strip source maps from dist/ before publish
+        if: always()
+        run: |
+          find dist -name '*.map' -type f -delete
+          find dist -name '*.js' -type f -exec sed -i '/\/\/# sourceMappingURL=/d' {} +
+          find dist -name '*.css' -type f -exec sed -i '/\/\*# sourceMappingURL=/d' {} +
+
+      - uses: actions/configure-pages@v4
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          name: github-pages-${{ inputs.ref }}
+          path: dist
+
+      - uses: actions/deploy-pages@v4
+        id: deployment
+        with:
+          artifact_name: github-pages-${{ inputs.ref }}
+
+      - name: Check the live site
+        uses: jaetill/agentic-dev-environment/actions/verify-site@main
+        with:
+          url: https://jaetill.github.io/splendor/
+          expect-text: New Game
